@@ -17,6 +17,7 @@ if (process.platform !== 'win32' || !repo || !work || !ide || !harness ||
 const harnessModule = (file) => import(pathToFileURL(path.join(harness, 'scripts', 'lib', file)));
 const { attachIde, desktopWindows, launchIde, shutdownIde, sleep, wantShow } = await harnessModule('tb-ide.mjs');
 const { readConsole } = await harnessModule('tb-ide-console.mjs');
+const { pressKey } = await harnessModule('tb-operate.mjs');
 const { packTree, unpackProject } = await harnessModule('tb-project.mjs');
 
 const staged = path.join(work, 'vb6');
@@ -188,16 +189,54 @@ try {
   console.log(`twinBASIC reports ${licence}`);
   if (licence !== 'COMMUNITY EDITION') throw new Error(`Unexpected twinBASIC licence: ${licence}`);
 
-  // Pass the output path to the same IDE operation used after its Save As dialog.
-  await client.evaluate(`root.saveProjectAs(${JSON.stringify(project)}, () => {}); true`);
+  const report = await client.evaluate(`new Promise((resolve) => {
+    const name = Object.keys(fs.tree.rootFolder.entries)[0];
+    const file = fs.tree.resolvePath('twinbasic:/' + name + '/Sources/__IMPORT_LOG.md');
+    fs.readFile(file, (_encoding, bytes) => resolve(new TextDecoder().decode(new Uint8Array(bytes))));
+  })`, { awaitPromise: true });
+  writeFileSync(path.join(logDir, 'import-report.md'), report);
+  if (!/IMPORT FINISHED WITH 0 ERRORS\/WARNINGS/i.test(report)) {
+    throw new Error('twinBASIC reported an incomplete import. See import-report.md.');
+  }
+  await waitFor('Imported project ready to save', () => client.evaluate(
+    "context.projectLoaded.value && /OPERATIONAL/i.test(compilerStatus.textContent)",
+  ));
+
+  // Give the normal Save Project command the path its native Save As dialog
+  // would return. The save command also flushes the compiler's project data.
+  await client.evaluate(`(() => {
+    const host = hostAppObject;
+    hostAppObject = new Proxy(host, {
+      get(target, key) {
+        if (key === 'SaveProjectAs') {
+          return () => {
+            hostAppObject = host;
+            return Promise.resolve(${JSON.stringify(project)});
+          };
+        }
+        const method = Reflect.get(target, key);
+        return typeof method === 'function' ? method.bind(target) : method;
+      }
+    });
+  })()`);
+  await pressKey(client, 's', { ctrl: true });
   await waitFor('Saving the imported .twinproj', async () =>
     existsSync(project) && statSync(project).size > 0 &&
-    await client.evaluate(`projectFilePath === ${JSON.stringify(project)}`),
+    await client.evaluate(`projectFilePath === ${JSON.stringify(project)} && !projectIsDirty`),
   );
 } finally {
   if (client) {
     const lines = await readConsole(client).catch(() => null);
     if (lines) writeFileSync(path.join(logDir, 'import-ide.log'), lines);
+    const state = await client.evaluate(`({
+      file: projectFilePath,
+      loaded: context.projectLoaded.value,
+      compiler: compilerStatus.textContent,
+      modals: [...document.querySelectorAll('.modalDialogContainer')]
+        .filter((element) => element.getBoundingClientRect().width)
+        .map((element) => element.innerText)
+    })`).catch((failure) => ({ error: failure.message }));
+    writeFileSync(path.join(logDir, 'import-state.json'), JSON.stringify(state, null, 2));
     client.close();
   }
   shutdownIde(handle);
@@ -205,11 +244,6 @@ try {
 
 const tree = path.join(work, 'imported');
 unpackProject(project, tree);
-const log = readFileSync(path.join(tree, 'Sources', '__IMPORT_LOG.md'), 'utf8');
-writeFileSync(path.join(logDir, 'import-report.md'), log);
-if (!/IMPORT FINISHED WITH 0 ERRORS\/WARNINGS/i.test(log)) {
-  throw new Error('twinBASIC reported an incomplete import. See import-report.md.');
-}
 const resource = path.join(tree, 'Resources', resourceName);
 mkdirSync(path.dirname(resource), { recursive: true });
 writeFileSync(resource, mainResource);
