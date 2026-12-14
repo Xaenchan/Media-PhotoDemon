@@ -3,6 +3,7 @@
 // new .twinproj. The Windows job supplies the IDE, harness, and a fresh work
 // directory. All compatibility adjustments are made to that temporary copy.
 
+import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -118,6 +119,30 @@ try {
   console.log(`twinBASIC IDE PID ${handle.pid}, requested WebView2 port ${handle.port}`);
   client = await attachIde(handle.port);
   if (!client || client.pageBlocked) {
+    for (const address of ['127.0.0.1', '[::1]']) {
+      try {
+        const result = await fetch(`http://${address}:${handle.port}/json/list`, { signal: AbortSignal.timeout(3000) });
+        const pages = result.ok ? (await result.json()).map(({ type, url }) => ({ type, url })) : [];
+        console.log(`WebView2 discovery ${address}: HTTP ${result.status} ${JSON.stringify(pages)}`);
+      } catch (failure) {
+        console.log(`WebView2 discovery ${address}: ${failure.cause?.code ?? failure.message}`);
+      }
+    }
+    const diagnostics = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', String.raw`
+      Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
+        Where-Object { $_.CommandLine -match 'tbbuild-wv2-' -and $_.CommandLine -notmatch ' --type=' } |
+        ForEach-Object {
+          $flags = [regex]::Matches($_.CommandLine, '--(?:remote-debugging[^\s"]*|no-startup-window)')
+          "WebView2 PID $($_.ProcessId) debug flags: $($flags.Value -join ', ')"
+          Get-NetTCPConnection -OwningProcess $_.ProcessId -State Listen -ErrorAction SilentlyContinue |
+            ForEach-Object { "WebView2 listener: $($_.LocalAddress):$($_.LocalPort)" }
+        }
+      foreach ($location in 'HKLM:/Software/Policies/Microsoft/Edge', 'HKCU:/Software/Policies/Microsoft/Edge') {
+        Get-ItemProperty -Path $location -ErrorAction SilentlyContinue |
+          Select-Object DeveloperToolsAvailability, RemoteDebuggingAllowed | ConvertTo-Json -Compress
+      }
+    `], { encoding: 'utf8', timeout: 15000 });
+    console.log(diagnostics.trim());
     const windows = await desktopWindows(handle.desktop ?? 'Default', { children: true })
       .then((list) => list.filter((win) => win.pid === handle.pid))
       .catch((failure) => failure.message);
