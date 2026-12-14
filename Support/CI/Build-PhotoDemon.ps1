@@ -20,6 +20,10 @@ $harnessCommit = '0c98fbfd6514222a537dc6d6b7ae07a5225ec4b8'
 
 $work = Join-Path $env:RUNNER_TEMP "photodemon-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
 $logDir = Join-Path $env:RUNNER_TEMP 'photodemon-logs'
+$debugPort = 19227
+$webviewArgsKey = 'HKLM:/Software/Policies/Microsoft/Edge/WebView2/AdditionalBrowserArguments'
+$webviewArgsName = 'twinBASIC.exe'
+$appliedWebviewArgs = $false
 New-Item -ItemType Directory -Path $work, $logDir | Out-Null
 Start-Transcript -Path (Join-Path $logDir 'runner.log') | Out-Null
 try {
@@ -88,6 +92,20 @@ try {
     $env:TB_BROKER = 'off'
     $env:TBBUILD_SHOW = '1'
     $env:PD_BUILD_LOGS = $logDir
+    $env:PD_WEBVIEW2_DEBUG_PORT = "$debugPort"
+
+    # WebView2 150+ ignores environment-supplied browser flags for elevated
+    # applications. Configure the supported per-app machine policy for this
+    # ephemeral runner and restore the previous value after the IDEs exit.
+    # https://github.com/MicrosoftEdge/WebView2Feedback/issues/5640#issuecomment-4923662109
+    $previousWebviewArgs = Get-ItemPropertyValue -Path $webviewArgsKey -Name $webviewArgsName -ErrorAction SilentlyContinue
+    if (-not (Test-Path -LiteralPath $webviewArgsKey)) {
+        New-Item -Path $webviewArgsKey -Force | Out-Null
+    }
+    New-ItemProperty -LiteralPath $webviewArgsKey -Name $webviewArgsName -PropertyType String `
+        -Value "--remote-debugging-port=$debugPort" -Force | Out-Null
+    $appliedWebviewArgs = $true
+
     $importLog = Join-Path $logDir 'import.txt'
     node (Join-Path $PSScriptRoot 'import-photodemon.mjs') $repo $work $ide $harness > $importLog 2>&1
     $importExit = $LASTEXITCODE
@@ -97,7 +115,7 @@ try {
     $reportPath = Join-Path $logDir 'compiler.json'
     $compilerStderr = Join-Path $logDir 'compiler.stderr.log'
     node (Join-Path $harness 'scripts/tbbuild.mjs') (Join-Path $work 'PhotoDemon.twinproj') `
-        --ide $ide --port 19228 --arch win32 --build --compile-timeout 240 --build-timeout 240 --json > $reportPath 2> $compilerStderr
+        --ide $ide --port $debugPort --arch win32 --build --compile-timeout 240 --build-timeout 240 --json > $reportPath 2> $compilerStderr
     $buildExit = $LASTEXITCODE
     Get-Content -LiteralPath $compilerStderr
     if ($buildExit -ne 0) {
@@ -217,6 +235,13 @@ try {
         if ($app) { $app.Dispose() }
     }
 } finally {
+    if ($appliedWebviewArgs) {
+        if ($null -eq $previousWebviewArgs) {
+            Remove-ItemProperty -LiteralPath $webviewArgsKey -Name $webviewArgsName
+        } else {
+            Set-ItemProperty -LiteralPath $webviewArgsKey -Name $webviewArgsName -Value $previousWebviewArgs
+        }
+    }
     'Windows 8.1: not tested' >> $env:GITHUB_STEP_SUMMARY
     Stop-Transcript | Out-Null
 }

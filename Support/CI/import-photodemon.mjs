@@ -9,7 +9,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const [repo, work, ide, harness] = process.argv.slice(2);
-if (process.platform !== 'win32' || !repo || !work || !ide || !harness) {
+const port = Number(process.env.PD_WEBVIEW2_DEBUG_PORT);
+if (process.platform !== 'win32' || !repo || !work || !ide || !harness ||
+    !Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('Usage on Windows: node import-photodemon.mjs <checkout> <fresh work dir> <IDE exe> <harness directory>');
 }
 const harnessModule = (file) => import(pathToFileURL(path.join(harness, 'scripts', 'lib', file)));
@@ -115,7 +117,7 @@ try {
   // licence agreement for the subsequent build process.
   // The hosted WebView2 opened its IDE window without writing DevToolsActivePort
   // where the harness expects it. Use a fixed local port on the single-job runner.
-  handle = await launchIde({ exe: ide, project: stagedVbp, port: 19227, show: wantShow(), flags: ['--no-update-recent-files'] });
+  handle = await launchIde({ exe: ide, project: stagedVbp, port, show: wantShow(), flags: ['--no-update-recent-files'] });
   console.log(`twinBASIC IDE PID ${handle.pid}, requested WebView2 port ${handle.port}`);
   client = await attachIde(handle.port);
   if (!client || client.pageBlocked) {
