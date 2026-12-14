@@ -3,7 +3,6 @@
 // new .twinproj. The Windows job supplies the IDE, harness, and a fresh work
 // directory. All compatibility adjustments are made to that temporary copy.
 
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -84,6 +83,24 @@ function stageResources(file) {
 }
 
 stageFile('PhotoDemon.vbp');
+// The VB6 paths are relative to the developer's checkout. The hosted
+// workspace is on D:, so point these two Win32 references at Windows itself.
+const systemLibraries = new Map([
+  ['50A7E9B0-70EF-11D1-B75A-00A0C90564FE', 'shell32.dll'],
+  ['00020430-0000-0000-C000-000000000046', 'stdole2.tlb'],
+]);
+const originalVbp = readFileSync(stagedVbp).toString('latin1');
+const stagedReferences = originalVbp.replace(
+  /^(Reference=\*\\G\{([0-9A-F-]+)\}#[^#\r\n]+#[^#\r\n]+#)[^#\r\n]+(#)/gim,
+  (reference, prefix, id, suffix) => {
+    const library = systemLibraries.get(id.toUpperCase());
+    if (!library) return reference;
+    const location = path.join(process.env.SystemRoot, 'SysWOW64', library);
+    if (!existsSync(location)) throw new Error(`The Win32 type library is missing: ${location}`);
+    return prefix + location + suffix;
+  },
+);
+writeFileSync(stagedVbp, stagedReferences, 'latin1');
 const vbp = new TextDecoder('windows-1252').decode(readFileSync(stagedVbp));
 if (!/^Type=Exe\s*$/m.test(vbp)) throw new Error('PhotoDemon.vbp is not a Standard EXE project');
 for (const [, kind, entry] of vbp.matchAll(/^(Module|Class|Form|UserControl|PropertyPage|Designer)=(.+)$/gm)) {
@@ -131,21 +148,6 @@ try {
         console.log(`WebView2 discovery ${address}: ${failure.cause?.code ?? failure.message}`);
       }
     }
-    const diagnostics = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', String.raw`
-      Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" |
-        Where-Object { $_.CommandLine -match 'tbbuild-wv2-' -and $_.CommandLine -notmatch ' --type=' } |
-        ForEach-Object {
-          $flags = [regex]::Matches($_.CommandLine, '--(?:remote-debugging[^\s"]*|no-startup-window)')
-          "WebView2 PID $($_.ProcessId) debug flags: $($flags.Value -join ', ')"
-          Get-NetTCPConnection -OwningProcess $_.ProcessId -State Listen -ErrorAction SilentlyContinue |
-            ForEach-Object { "WebView2 listener: $($_.LocalAddress):$($_.LocalPort)" }
-        }
-      foreach ($location in 'HKLM:/Software/Policies/Microsoft/Edge', 'HKCU:/Software/Policies/Microsoft/Edge') {
-        Get-ItemProperty -Path $location -ErrorAction SilentlyContinue |
-          Select-Object DeveloperToolsAvailability, RemoteDebuggingAllowed | ConvertTo-Json -Compress
-      }
-    `], { encoding: 'utf8', timeout: 15000 });
-    console.log(diagnostics.trim());
     const windows = await desktopWindows(handle.desktop ?? 'Default', { children: true })
       .then((list) => list.filter((win) => win.pid === handle.pid))
       .catch((failure) => failure.message);

@@ -6,6 +6,8 @@ The workflow downloads twinBASIC Community Edition BETA 1062 from its public rel
 
 PhotoDemon loads the embedded resource named `MAINRES` of type `CUSTOM` during startup. To avoid the documented import bug for named resource types, the script temporarily removes that entry from the staged `.res` and adds the same bytes under `Resources/CUSTOM/MAINRES` in the imported twinBASIC project. The VB6 project and its runtime resource lookup stay as checked in. [Resource import behavior](https://docs.twinbasic.com/tB/IDE/Starting/Importing-VB6#resources)
 
+The staged `.vbp` points the Shell and OLE Automation references at the runner’s `SysWOW64` directory. The checked-in relative paths assume the source is on the Windows drive, while the hosted checkout is on `D:`. The harness uses the runner user’s desktop and a per-app WebView2 debug setting for `twinBASIC.exe`, which the script restores at the end of the job. [WebView2 setting](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5640#issuecomment-4923662109)
+
 The portable ZIP holds `PhotoDemon.exe`, the checked-in `App` tree and accompanying files, and `Build-info.json` with the source commit, run URL, compiler release and executable SHA-256. The workflow checks the PE header and launches a fresh extraction of the ZIP on `windows-2025`. The Actions summary records compilation and launch separately. The log artifact holds the import report, compiler diagnostics, link log, and runner transcript.
 
 The hosted runner launch check covers Windows Server 2025. Windows 8.1 requires a separate test.
