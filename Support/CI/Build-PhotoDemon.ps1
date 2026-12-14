@@ -46,6 +46,35 @@ try {
     $ide = Join-Path $compiler 'twinBASIC.exe'
     if (-not (Test-Path -LiteralPath $ide -PathType Leaf)) { throw 'Release ZIP is missing twinBASIC.exe.' }
 
+    # Microsoft Edge and its WebView2 runtime register separately. The
+    # twinBASIC IDE needs the Evergreen WebView2 runtime on the build host.
+    $runtimeId = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    $runtimeKeys = @(
+        "HKLM:/SOFTWARE/WOW6432Node/Microsoft/EdgeUpdate/Clients/$runtimeId"
+        "HKLM:/SOFTWARE/Microsoft/EdgeUpdate/Clients/$runtimeId"
+        "HKCU:/SOFTWARE/Microsoft/EdgeUpdate/Clients/$runtimeId"
+    )
+    $webview = Get-ItemPropertyValue -Path $runtimeKeys -Name pv -ErrorAction SilentlyContinue |
+        Where-Object { $_ -and $_ -ne '0.0.0.0' } | Select-Object -First 1
+    if (-not $webview) {
+        $installer = Join-Path $work 'MicrosoftEdgeWebView2RuntimeInstallerX64.exe'
+        Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/?LinkId=2124701' -OutFile $installer
+        $signature = Get-AuthenticodeSignature -LiteralPath $installer
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Microsoft Corporation') {
+            throw 'Microsoft WebView2 installer signature could not be verified.'
+        }
+        $installation = Start-Process -FilePath $installer -ArgumentList '/silent', '/install' -PassThru
+        if (-not $installation.WaitForExit(180000)) {
+            $installation.Kill($true)
+            throw 'WebView2 installation timed out.'
+        }
+        if ($installation.ExitCode -ne 0) { throw "WebView2 installation failed (exit $($installation.ExitCode))." }
+        $webview = Get-ItemPropertyValue -Path $runtimeKeys -Name pv -ErrorAction SilentlyContinue |
+            Where-Object { $_ -and $_ -ne '0.0.0.0' } | Select-Object -First 1
+        if (-not $webview) { throw 'WebView2 is still unregistered after installation.' }
+    }
+    Write-Host "Build host WebView2 Evergreen runtime $webview"
+
     $harness = Join-Path $work 'harness'
     git init --quiet $harness
     if ($LASTEXITCODE -ne 0) { throw 'Could not initialize the harness checkout.' }

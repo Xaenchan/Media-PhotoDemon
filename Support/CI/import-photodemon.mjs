@@ -12,7 +12,7 @@ if (process.platform !== 'win32' || !repo || !work || !ide || !harness) {
   throw new Error('Usage on Windows: node import-photodemon.mjs <checkout> <fresh work dir> <IDE exe> <harness directory>');
 }
 const harnessModule = (file) => import(pathToFileURL(path.join(harness, 'scripts', 'lib', file)));
-const { attachIde, launchIde, shutdownIde, sleep } = await harnessModule('tb-ide.mjs');
+const { attachIde, desktopWindows, launchIde, shutdownIde, sleep } = await harnessModule('tb-ide.mjs');
 const { readConsole } = await harnessModule('tb-ide-console.mjs');
 const { packTree, unpackProject } = await harnessModule('tb-project.mjs');
 
@@ -113,8 +113,17 @@ try {
   // Options dialog. Saving IDE settings here lets the fresh runner retain the
   // licence agreement for the subsequent build process.
   handle = await launchIde({ exe: ide, project: stagedVbp, flags: ['--no-update-recent-files'] });
+  console.log(`twinBASIC IDE PID ${handle.pid}, WebView2 port ${handle.port ?? 'unavailable'}`);
   client = await attachIde(handle.port);
-  if (!client || client.pageBlocked) throw new Error('Cannot attach to the twinBASIC WebView2 IDE');
+  if (!client || client.pageBlocked) {
+    const windows = await desktopWindows(handle.desktop, { children: true }).catch((failure) => failure.message);
+    const details = JSON.stringify(windows, null, 2);
+    writeFileSync(path.join(logDir, 'ide-startup-windows.json'), details);
+    const titles = Array.isArray(windows)
+      ? [...new Set(windows.filter((win) => win.pid === handle.pid && win.title).map((win) => win.title))]
+      : [windows];
+    throw new Error(`Cannot attach to the twinBASIC WebView2 IDE. Window texts: ${titles.join(' | ') || '(none)'}`);
+  }
 
   await waitFor('PhotoDemon.vbp import', async () => {
     const state = await client.evaluate(`(() => {
