@@ -3,7 +3,7 @@
 // new .twinproj. The Windows job supplies the IDE, harness, and a fresh work
 // directory. All compatibility adjustments are made to that temporary copy.
 
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -112,8 +112,10 @@ try {
   // The documented command-line VBP route imports without the New Project
   // Options dialog. Saving IDE settings here lets the fresh runner retain the
   // licence agreement for the subsequent build process.
-  handle = await launchIde({ exe: ide, project: stagedVbp, show: wantShow(), flags: ['--no-update-recent-files'] });
-  console.log(`twinBASIC IDE PID ${handle.pid}, WebView2 port ${handle.port ?? 'unavailable'}`);
+  // The hosted WebView2 opened its IDE window without writing DevToolsActivePort
+  // where the harness expects it. Use a fixed local port on the single-job runner.
+  handle = await launchIde({ exe: ide, project: stagedVbp, port: 19227, show: wantShow(), flags: ['--no-update-recent-files'] });
+  console.log(`twinBASIC IDE PID ${handle.pid}, requested WebView2 port ${handle.port}`);
   client = await attachIde(handle.port);
   if (!client || client.pageBlocked) {
     const windows = await desktopWindows(handle.desktop ?? 'Default', { children: true })
@@ -121,6 +123,9 @@ try {
       .catch((failure) => failure.message);
     const details = JSON.stringify(windows, null, 2);
     writeFileSync(path.join(logDir, 'ide-startup-windows.json'), details);
+    for (const dir of handle.folders) {
+      if (existsSync(dir)) console.log(`IDE folder ${dir}: ${readdirSync(dir).join(', ')}`);
+    }
     const titles = Array.isArray(windows)
       ? [...new Set(windows.filter((win) => win.title).map((win) => win.title))]
       : [windows];

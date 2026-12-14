@@ -97,7 +97,7 @@ try {
     $reportPath = Join-Path $logDir 'compiler.json'
     $compilerStderr = Join-Path $logDir 'compiler.stderr.log'
     node (Join-Path $harness 'scripts/tbbuild.mjs') (Join-Path $work 'PhotoDemon.twinproj') `
-        --ide $ide --arch win32 --build --compile-timeout 240 --build-timeout 240 --json > $reportPath 2> $compilerStderr
+        --ide $ide --port 19228 --arch win32 --build --compile-timeout 240 --build-timeout 240 --json > $reportPath 2> $compilerStderr
     $buildExit = $LASTEXITCODE
     Get-Content -LiteralPath $compilerStderr
     if ($buildExit -ne 0) {
