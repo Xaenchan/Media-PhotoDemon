@@ -226,8 +226,32 @@ try {
         Write-Host "Launched packaged executable. Window: $($app.MainWindowTitle)"
         'Hosted Windows launch: passed' >> $env:GITHUB_STEP_SUMMARY
     } catch {
+        $launchFailure = $_
         'Hosted Windows launch: failed. The verified build ZIP is available for diagnosis.' >> $env:GITHUB_STEP_SUMMARY
-        throw
+        $debugDir = Join-Path $smokeDir 'Data/Debug'
+        if (Test-Path -LiteralPath $debugDir -PathType Container) {
+            Get-ChildItem -LiteralPath $debugDir -Filter '*.log' -File |
+                Copy-Item -Destination $logDir
+        }
+        if ($app -and -not $app.HasExited) {
+            # Use the same Windows desktop helper as the compiler harness,
+            # restricted to the process launched from this run's portable ZIP.
+            $probe = @'
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+const [harness, pid, logs] = process.argv.slice(2);
+const helper = pathToFileURL(path.join(harness, 'scripts/lib/tb-ide.mjs'));
+const { captureWindow, desktopWindows } = await import(helper);
+const windows = (await desktopWindows('Default', { children: true })).filter((window) => window.pid === Number(pid));
+writeFileSync(path.join(logs, 'launch-windows.json'), JSON.stringify(windows, null, 2));
+for (const window of windows.filter((entry) => entry.depth === 0 && entry.visible).slice(0, 4)) {
+  await captureWindow('Default', window.hwnd, path.join(logs, `launch-${window.hwnd}.png`)).catch(console.error);
+}
+'@
+            $probe | node --input-type=module - $harness "$($app.Id)" $logDir
+        }
+        throw $launchFailure
     } finally {
         if ($app -and -not $app.HasExited) {
             taskkill /PID $app.Id /T /F | Out-Null
