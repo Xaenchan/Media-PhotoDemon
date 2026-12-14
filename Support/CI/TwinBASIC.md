@@ -1,0 +1,11 @@
+# PhotoDemon Win32 build with twinBASIC
+
+Run **PhotoDemon portable Win32 (twinBASIC)** from the repository’s Actions tab. The manual trigger becomes available once `.github/workflows/photodemon-twinbasic-win32.yml` is on the default branch. Select the source branch and check the licence input after reviewing the IDE and Compiler Licence Agreement that ships with twinBASIC.
+
+The workflow downloads twinBASIC Community Edition BETA 1062 from its public release and verifies the ZIP’s SHA-256. It then opens the checked-out `PhotoDemon.vbp` with the IDE’s documented command-line import, saves a temporary `.twinproj`, and uses the pinned documentation harness to drive the IDE’s Win32 Build command and capture diagnostics. A fresh import on each run keeps the project synchronized with the branch. The harness automates the ordinary IDE build. twinBASIC lists automated CI as unavailable in its Community Edition feature table, and the IDE’s `--buildAndExit32` flag can hang or omit errors. [Release](https://github.com/twinbasic/twinbasic/releases/tag/beta-x-1062) · [VB6 import](https://docs.twinbasic.com/tB/IDE/Starting/Importing-VB6) · [Build harness](https://docs.twinbasic.com/Documentation/Development/Tools-Compiler#tbbuild) · [Edition comparison](https://twinbasic.com/licensing)
+
+PhotoDemon loads the embedded resource named `MAINRES` of type `CUSTOM` during startup. To avoid the documented import bug for named resource types, the script temporarily removes that entry from the staged `.res` and adds the same bytes under `Resources/CUSTOM/MAINRES` in the imported twinBASIC project. The VB6 project and its runtime resource lookup stay as checked in. [Resource import behavior](https://docs.twinbasic.com/tB/IDE/Starting/Importing-VB6#resources)
+
+The portable ZIP holds `PhotoDemon.exe`, the checked-in `App` tree and accompanying files, and `Build-info.json` with the source commit, run URL, compiler release and executable SHA-256. The workflow checks the PE header and launches a fresh extraction of the ZIP on `windows-2025`. The Actions summary records compilation and launch separately. The log artifact holds the import report, compiler diagnostics, link log, and runner transcript.
+
+The hosted runner launch check covers Windows Server 2025. Windows 8.1 requires a separate test.

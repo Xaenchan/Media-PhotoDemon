@@ -1,0 +1,51 @@
+name: PhotoDemon portable Win32 (twinBASIC)
+
+on:
+  workflow_dispatch:
+    inputs:
+      accept_twinbasic_licence:
+        description: I have reviewed and accept the twinBASIC IDE and Compiler Licence Agreement
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Check out the selected commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node.js for the twinBASIC IDE harness
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+
+      - name: Import, build, verify, and package PhotoDemon
+        id: build
+        shell: pwsh
+        env:
+          PD_ACCEPT_TWINBASIC_LICENCE: ${{ inputs.accept_twinbasic_licence }}
+        run: ./Support/CI/Build-PhotoDemon.ps1
+
+      - name: Upload the portable ZIP
+        if: ${{ !cancelled() && steps.build.outputs.package != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: ${{ steps.build.outputs.package }}
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload import, compiler, and runner logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: photodemon-build-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/photodemon-logs/
+          if-no-files-found: ignore
