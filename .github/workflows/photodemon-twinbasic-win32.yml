@@ -1,19 +1,6 @@
 name: PhotoDemon portable Win32 (twinBASIC)
 
 on:
-  # Temporary trigger for the authorized hosted verification.
-  push:
-    branches: [main]
-    paths:
-      - '.github/workflows/photodemon-twinbasic-win32.yml'
-      - 'Support/CI/**'
-      - 'PhotoDemon.vbp'
-      - 'Classes/**'
-      - 'Controls/**'
-      - 'Forms/**'
-      - 'Interfaces/**'
-      - 'Modules/**'
-      - 'Resources/**'
   workflow_dispatch:
     inputs:
       accept_twinbasic_licence:
@@ -44,7 +31,7 @@ jobs:
         id: build
         shell: pwsh
         env:
-          PD_ACCEPT_TWINBASIC_LICENCE: ${{ (github.event_name == 'push' || inputs.accept_twinbasic_licence) }}
+          PD_ACCEPT_TWINBASIC_LICENCE: ${{ inputs.accept_twinbasic_licence }}
         run: ./Support/CI/Build-PhotoDemon.ps1
 
       - name: Upload the portable ZIP
