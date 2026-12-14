@@ -83,9 +83,10 @@ try {
     git -C $harness checkout --quiet --detach $harnessCommit
     if ($LASTEXITCODE -ne 0) { throw 'Could not check out the pinned twinBASIC documentation harness.' }
 
-    # The harness can create its own private desktop for each process. This
-    # runner needs no persistent desktop broker or separately built helper.
+    # WebView2 returned ERROR_INVALID_WINDOW_HANDLE on the harness's private
+    # desktop on windows-2025. Use the runner user's desktop for both IDE runs.
     $env:TB_BROKER = 'off'
+    $env:TBBUILD_SHOW = '1'
     $env:PD_BUILD_LOGS = $logDir
     $importLog = Join-Path $logDir 'import.txt'
     node (Join-Path $PSScriptRoot 'import-photodemon.mjs') $repo $work $ide $harness > $importLog 2>&1
